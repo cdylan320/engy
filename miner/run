@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# engy miner — one easy command for newbies (default profile: 8x RTX 5090)
+#
+#   ./miner/run              # show help
+#   ./miner/run install      # install deps
+#   ./miner/run download     # download Qwen FP8 model
+#   ./miner/run up           # start sglang + miner
+#   ./miner/run status       # health check
+#   ./miner/run down         # stop everything
+#
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SCRIPTS="${ROOT}/scripts/miner"
+
+# shellcheck source=../scripts/miner/lib.sh
+source "${SCRIPTS}/lib.sh"
+
+usage() {
+  cat <<EOF
+
+${C_BOLD}engy miner runner${C_RESET}  ${C_DIM}(default hardware: 8× RTX 5090)${C_RESET}
+
+  ${C_CYAN}Setup (once)${C_RESET}
+    ${C_BOLD}./miner/run install${C_RESET}       Install Python deps (sglang + miner)
+    ${C_BOLD}./miner/run configure${C_RESET}     Create .env.miner and open tips for MINER_KEY
+    ${C_BOLD}./miner/run download${C_RESET}      Download Qwen3.6-35B-A3B-FP8 checkpoint
+
+  ${C_CYAN}Everyday${C_RESET}
+    ${C_BOLD}./miner/run up${C_RESET}            Start serve + miner (the usual start)
+    ${C_BOLD}./miner/run down${C_RESET}          Stop serve + miner
+    ${C_BOLD}./miner/run status${C_RESET}        GPU / serve / miner health
+    ${C_BOLD}./miner/run logs${C_RESET}          Follow logs (Ctrl-C to stop)
+
+  ${C_CYAN}Parts${C_RESET}
+    ${C_BOLD}./miner/run serve${C_RESET}         Start sglang only
+    ${C_BOLD}./miner/run miner${C_RESET}         Start miner client only
+    ${C_BOLD}./miner/run doctor${C_RESET}        Check GPUs / env / model before going live
+
+  ${C_DIM}Config file:${C_RESET}  ${ROOT}/.env.miner
+  ${C_DIM}Guide:${C_RESET}        docs/MINER_QUICKSTART.md
+  ${C_DIM}Key:${C_RESET}          https://provider.engy.ai
+  ${C_DIM}Live board:${C_RESET}   https://provider.engy.ai/epochs
+
+EOF
+}
+
+configure() {
+  step 1 "Config file"
+  if [[ ! -f "$ENV_FILE" ]]; then
+    cp "${ROOT}/.env.miner.example" "$ENV_FILE"
+    ok "Created ${ENV_FILE}"
+  else
+    ok "Already exists: ${ENV_FILE}"
+  fi
+
+  step 2 "Set your miner key"
+  echo "  1. Open ${C_BOLD}https://provider.engy.ai${C_RESET} → log in → ${C_BOLD}Gateway key${C_RESET}"
+  echo "  2. Copy the key"
+  echo "  3. Edit ${C_BOLD}.env.miner${C_RESET} and set:"
+  echo
+  echo "       ${C_GREEN}MINER_KEY=paste_your_key_here${C_RESET}"
+  echo "       ${C_GREEN}MINER_PROFILE=8x5090${C_RESET}   ${C_DIM}# already default${C_RESET}"
+  echo
+  if command -v nano >/dev/null 2>&1; then
+    read -r -p "Open .env.miner in nano now? [Y/n] " ans || true
+    ans="${ans:-Y}"
+    if [[ "$ans" =~ ^[Yy]$ ]]; then
+      nano "$ENV_FILE"
+    fi
+  else
+    info "Edit with:  nano ${ENV_FILE}"
+  fi
+
+  # shellcheck disable=SC1090
+  set -a; source "$ENV_FILE"; set +a
+  if [[ -n "${MINER_KEY:-}" ]]; then
+    ok "MINER_KEY is set"
+  else
+    warn "MINER_KEY is still empty — miner will not start until you set it"
+  fi
+}
+
+doctor() {
+  step 1 "Environment"
+  if [[ -f "$ENV_FILE" ]]; then
+    load_env
+    ok ".env.miner loaded (profile=${MINER_PROFILE})"
+  else
+    warn "No .env.miner — run: ./miner/run configure"
+    return 0
+  fi
+
+  step 2 "GPU check"
+  need_cmd nvidia-smi
+  n="$(gpu_count)"
+  echo "  visible GPUs: ${n}  (profile wants tp-size=${TP_SIZE})"
+  nvidia-smi --query-gpu=index,name,memory.total --format=csv || true
+  if (( n < TP_SIZE )); then
+    err "Not enough GPUs for ${MINER_PROFILE} (need ${TP_SIZE}, have ${n})"
+  else
+    ok "GPU count OK for tp-size=${TP_SIZE}"
+  fi
+
+  step 3 "Venv / model"
+  if [[ -x "$(venv_python)" ]]; then
+    ok "venv: ${MINER_VENV}"
+  else
+    warn "venv missing — run: ./miner/run install"
+  fi
+  if [[ -f "${CHECKPOINT}/config.json" ]]; then
+    ok "model: ${CHECKPOINT}"
+  else
+    warn "model missing — run: ./miner/run download"
+  fi
+
+  step 4 "Miner key"
+  if [[ -n "${MINER_KEY}" ]]; then
+    ok "MINER_KEY is set (${#MINER_KEY} chars)"
+  else
+    err "MINER_KEY empty — get it at https://provider.engy.ai"
+  fi
+
+  step 5 "Disk for model"
+  df -h "$(dirname "$CHECKPOINT")" 2>/dev/null || df -h . || true
+  echo
+  ok "Doctor finished"
+}
+
+cmd="${1:-help}"
+shift || true
+
+case "$cmd" in
+  help|-h|--help) usage ;;
+  install)        bash "${SCRIPTS}/install.sh" "$@" ;;
+  configure|config|env) configure ;;
+  download|dl)    bash "${SCRIPTS}/download-model.sh" "$@" ;;
+  serve)          bash "${SCRIPTS}/start-serve.sh" "$@" ;;
+  miner)          bash "${SCRIPTS}/start-miner.sh" "$@" ;;
+  up|start)       bash "${SCRIPTS}/start-all.sh" "$@" ;;
+  down|stop)      bash "${SCRIPTS}/stop.sh" "$@" ;;
+  status|st)      bash "${SCRIPTS}/status.sh" "$@" ;;
+  logs|log)       bash "${SCRIPTS}/logs.sh" "$@" ;;
+  doctor|check)   doctor ;;
+  *)
+    err "Unknown command: $cmd"
+    usage
+    exit 1
+    ;;
+esac

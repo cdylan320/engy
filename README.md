@@ -16,6 +16,7 @@ not the machine.
 **How it works:** the [SN53 one-pager](docs/SN53_ONE_PAGER.md) covers the
 players, the proof, scoring and emissions, and gateway routing on one page.
 
+- [Miner quickstart (8×5090)](docs/MINER_QUICKSTART.md) — newbie setup with `./miner/run`
 - API and pricing: [engy.ai](https://engy.ai)
 - Subnet: netuid 53 on Bittensor
 - Company: [hanlin.ai](https://hanlin.ai)
