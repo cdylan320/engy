@@ -19,7 +19,7 @@ echo "────────────────────────�
 echo "  profile     ${MINER_PROFILE}"
 echo "  checkpoint  ${CHECKPOINT}"
 echo "  serve port  ${SERVE_PORT}"
-echo "  tp / inflight ${TP_SIZE:-?} / ${MAX_INFLIGHT:-?}"
+echo "  tp / dp / inflight ${TP_SIZE:-?} / ${DP_SIZE:-1} / ${MAX_INFLIGHT:-?}"
 echo
 
 echo "${C_BOLD}GPUs${C_RESET}"

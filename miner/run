@@ -94,12 +94,13 @@ doctor() {
   step 2 "GPU check"
   need_cmd nvidia-smi
   n="$(gpu_count)"
-  echo "  visible GPUs: ${n}  (profile wants tp-size=${TP_SIZE})"
+  world=$((TP_SIZE * DP_SIZE))
+  echo "  visible GPUs: ${n}  (profile wants tp×dp=${TP_SIZE}×${DP_SIZE}=${world})"
   nvidia-smi --query-gpu=index,name,memory.total --format=csv || true
-  if (( n < TP_SIZE )); then
-    err "Not enough GPUs for ${MINER_PROFILE} (need ${TP_SIZE}, have ${n})"
+  if (( n < world )); then
+    err "Not enough GPUs for ${MINER_PROFILE} (need ${world}, have ${n})"
   else
-    ok "GPU count OK for tp-size=${TP_SIZE}"
+    ok "GPU count OK for tp×dp=${TP_SIZE}×${DP_SIZE}"
   fi
 
   step 3 "Venv / model"

@@ -58,54 +58,65 @@ load_env() {
 }
 
 # Map friendly profiles → sglang / miner knobs (overridable via env).
+# Qwen3.6-35B-A3B-FP8 MoE d_ff=512 needs TP≤4 (FP8 block_n=128). On 8-GPU
+# boxes use TP=4 + DP=2 so all cards stay busy; MAX_INFLIGHT = per-replica
+# max-running-requests × DP_SIZE.
 apply_profile() {
   case "$MINER_PROFILE" in
     8x5090)
-      : "${TP_SIZE:=8}"
+      : "${TP_SIZE:=4}"
+      : "${DP_SIZE:=2}"
       : "${MAX_RUNNING_REQUESTS:=16}"
       : "${MEM_FRACTION_STATIC:=0.85}"
-      : "${MAX_INFLIGHT:=16}"
+      : "${MAX_INFLIGHT:=32}"
       ;;
     8x4090)
-      : "${TP_SIZE:=8}"
+      : "${TP_SIZE:=4}"
+      : "${DP_SIZE:=2}"
       : "${MAX_RUNNING_REQUESTS:=12}"
       : "${MEM_FRACTION_STATIC:=0.83}"
-      : "${MAX_INFLIGHT:=12}"
+      : "${MAX_INFLIGHT:=24}"
       ;;
     4x5090)
       : "${TP_SIZE:=4}"
+      : "${DP_SIZE:=1}"
       : "${MAX_RUNNING_REQUESTS:=12}"
       : "${MEM_FRACTION_STATIC:=0.85}"
       : "${MAX_INFLIGHT:=12}"
       ;;
     4x4090)
       : "${TP_SIZE:=4}"
+      : "${DP_SIZE:=1}"
       : "${MAX_RUNNING_REQUESTS:=8}"
       : "${MEM_FRACTION_STATIC:=0.83}"
       : "${MAX_INFLIGHT:=8}"
       ;;
     2x5090|2x4090)
       : "${TP_SIZE:=2}"
+      : "${DP_SIZE:=1}"
       : "${MAX_RUNNING_REQUESTS:=4}"
       : "${MEM_FRACTION_STATIC:=0.85}"
       : "${MAX_INFLIGHT:=4}"
       ;;
     h200|h100)
       : "${TP_SIZE:=1}"
+      : "${DP_SIZE:=1}"
       : "${MAX_RUNNING_REQUESTS:=16}"
       : "${MEM_FRACTION_STATIC:=0.90}"
       : "${MAX_INFLIGHT:=16}"
       ;;
     custom)
       : "${TP_SIZE:=${TP_SIZE:?Set TP_SIZE for custom profile}}"
+      : "${DP_SIZE:=${DP_SIZE:-1}}"
       : "${MAX_RUNNING_REQUESTS:=${MAX_RUNNING_REQUESTS:?Set MAX_RUNNING_REQUESTS}}"
       : "${MEM_FRACTION_STATIC:=0.85}"
-      : "${MAX_INFLIGHT:=${MAX_INFLIGHT:-$MAX_RUNNING_REQUESTS}}"
+      : "${MAX_INFLIGHT:=${MAX_INFLIGHT:-$((MAX_RUNNING_REQUESTS * DP_SIZE))}}"
       ;;
     *)
       die "Unknown MINER_PROFILE='$MINER_PROFILE'. Use: 8x5090 8x4090 4x5090 4x4090 2x5090 h200 custom"
       ;;
   esac
+  : "${DP_SIZE:=1}"
   : "${CONTEXT_LENGTH:=262144}"
   : "${CHUNKED_PREFILL_SIZE:=8192}"
   : "${KV_CACHE_DTYPE:=fp8_e4m3}"
@@ -134,7 +145,18 @@ gpu_count() {
 }
 
 serve_up() {
-  curl -sf "http://127.0.0.1:${SERVE_PORT}/get_model_info" >/dev/null 2>&1
+  # Prefer curl when present; fall back to venv python (some images ship without curl).
+  if command -v curl >/dev/null 2>&1; then
+    curl -sf "http://127.0.0.1:${SERVE_PORT}/get_model_info" >/dev/null 2>&1
+    return $?
+  fi
+  local py
+  py="$(venv_python 2>/dev/null || true)"
+  [[ -x "$py" ]] || py=python3
+  "$py" - <<PY >/dev/null 2>&1
+import urllib.request
+urllib.request.urlopen("http://127.0.0.1:${SERVE_PORT}/get_model_info", timeout=2).read()
+PY
 }
 
 pid_alive() {
