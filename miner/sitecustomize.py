@@ -6,7 +6,10 @@ block, and re-attaches the full accumulated block on every stream step. Both
 wraps below are in memory; nothing on disk is modified.
 
 NEVER on a validator serve — the recompute reads the full prefill block.
-Verified against sglang 0.5.12.post1.
+
+Supports:
+  - sglang 0.5.12.post1 (scheduler_output_processor_mixin)
+  - sglang 0.5.16+     (scheduler_components.batch_result_processor)
 """
 import sys
 
@@ -35,11 +38,8 @@ class _LastRowProxy:
         return len(self._t)
 
 
-def _install_skip_prefill():
-    from sglang.srt.managers import scheduler_output_processor_mixin as M
-
-    mixin = M.SchedulerOutputProcessorMixin
-    orig = mixin.process_batch_result_prefill
+def _wrap_prefill(cls, method_name="process_batch_result_prefill"):
+    orig = getattr(cls, method_name)
 
     def wrapped(self, *args, **kwargs):
         for a in list(args) + list(kwargs.values()):
@@ -49,13 +49,54 @@ def _install_skip_prefill():
                 lo.hidden_states = _LastRowProxy(hs)
         return orig(self, *args, **kwargs)
 
-    mixin.process_batch_result_prefill = wrapped
+    setattr(cls, method_name, wrapped)
+
+
+def _install_skip_prefill():
+    # sglang ≥0.5.16
+    try:
+        from sglang.srt.managers.scheduler_components.batch_result_processor import (
+            SchedulerBatchResultProcessor as Cls,
+        )
+        _wrap_prefill(Cls)
+        return "SchedulerBatchResultProcessor"
+    except ImportError:
+        pass
+
+    # sglang 0.5.12-class
+    from sglang.srt.managers import scheduler_output_processor_mixin as M
+    _wrap_prefill(M.SchedulerOutputProcessorMixin)
+    return "SchedulerOutputProcessorMixin"
+
+
+def _blank_unfinished(hs, fr):
+    if hs and fr and len(hs) == len(fr):
+        return [h if f is not None else [] for h, f in zip(hs, fr)]
+    return hs
 
 
 def _install_only_last_hidden():
+    # sglang ≥0.5.16: msgspec BatchTokenIDOutput — blank in stream accumulator.
+    try:
+        from sglang.srt.managers.scheduler_components.output_streamer import (
+            _GenerationStreamAccumulator as Acc,
+        )
+        orig = Acc.to_payload
+
+        def wrapped_to_payload(self, *args, **kwargs):
+            self.output_hidden_states = _blank_unfinished(
+                self.output_hidden_states, self.finished_reasons
+            )
+            return orig(self, *args, **kwargs)
+
+        Acc.to_payload = wrapped_to_payload
+        return "_GenerationStreamAccumulator.to_payload"
+    except ImportError:
+        pass
+
+    # sglang 0.5.12-class: plain __init__ on BatchTokenIDOutput / BatchTokenIDOut
     from sglang.srt.managers import io_struct as IO
 
-    # 0.5.12.post1 names it BatchTokenIDOutput; older trees BatchTokenIDOut.
     cls = getattr(IO, "BatchTokenIDOutput", None) or IO.BatchTokenIDOut
     orig_init = cls.__init__
 
@@ -63,21 +104,20 @@ def _install_only_last_hidden():
         orig_init(self, *args, **kwargs)
         hs = getattr(self, "output_hidden_states", None)
         fr = getattr(self, "finished_reasons", None)
-        # The receiver replaces meta_info["hidden_states"] on each recv, so only
-        # the finish step's copy is ever read. Blank the rest — but only when the
-        # list aligns 1:1 with the finish reasons, or slots cannot be matched.
         if hs and fr and len(hs) == len(fr):
-            self.output_hidden_states = [
-                h if f is not None else [] for h, f in zip(hs, fr)
-            ]
+            self.output_hidden_states = _blank_unfinished(hs, fr)
 
     cls.__init__ = wrapped_init
+    return cls.__name__
 
 
 try:
-    _install_skip_prefill()
-    _install_only_last_hidden()
-    print("[engy] hidden-states trim armed (skip_prefill, only_last_hidden)",
-          flush=True)
+    prefill_hook = _install_skip_prefill()
+    stream_hook = _install_only_last_hidden()
+    print(
+        f"[engy] hidden-states trim armed "
+        f"(prefill={prefill_hook}, stream={stream_hook})",
+        flush=True,
+    )
 except Exception as e:  # never break interpreter startup
     print(f"[engy] hidden-states trim not armed: {e!r}", file=sys.stderr)
