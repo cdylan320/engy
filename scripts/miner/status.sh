@@ -50,13 +50,15 @@ else
   err "serve not answering on :${SERVE_PORT}"
 fi
 
+# Only the OpenAI chat route runs these; the miner drives /generate and parses
+# tool calls itself, so a serve without them still answers buyers correctly.
 if pid_alive "$SERVE_PID"; then
   serve_cmdline="$(tr '\0' ' ' <"/proc/$(cat "$SERVE_PID")/cmdline" 2>/dev/null || true)"
   if [[ "$serve_cmdline" == *--tool-call-parser* && "$serve_cmdline" == *--reasoning-parser* ]]; then
     ok "tool-call + reasoning parsers enabled"
   else
-    err "serve is running without --tool-call-parser / --reasoning-parser"
-    warn "  every agentic (tool-call) request fails — restart with:  ./miner/run down && ./miner/run up"
+    info "serve predates the tool-call/reasoning parser flags — applied on next restart"
+    info "  no rush: the buyer path is /generate, which never ran those parsers"
   fi
 fi
 echo

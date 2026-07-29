@@ -121,9 +121,8 @@ apply_profile() {
   : "${CONTEXT_LENGTH:=262144}"
   : "${CHUNKED_PREFILL_SIZE:=8192}"
   : "${KV_CACHE_DTYPE:=fp8_e4m3}"
-  # Qwen3.6 emits tool calls as nested XML inside a <think> block; without a
-  # parser sglang returns that markup as content with tool_calls: null, and
-  # every agentic request fails. Required by docs/MINER.md.
+  # Reference serve config from docs/MINER.md. Affects sglang's OpenAI chat
+  # route only — the miner drives /generate and parses tool calls itself.
   : "${TOOL_CALL_PARSER:=qwen3_coder}"
   : "${REASONING_PARSER:=qwen3}"
 

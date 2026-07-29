@@ -95,21 +95,23 @@ timeout and are abandoned.
 
 If your model disk is not `/data`, edit `CHECKPOINT` before `./miner/run download`.
 
-### Tool calls (required for agentic buyers)
+### Tool calls (agentic buyers)
 
 The serve is started with `--tool-call-parser qwen3_coder --reasoning-parser
-qwen3`. Qwen3.6 emits its tool calls as nested XML
-(`<tool_call><function=NAME><parameter=KEY>…`) inside a `<think>` block, so
-without these parsers sglang has nothing to interpret them with: it returns the
-raw markup as `content` with `tool_calls: null`, the buyer sees an assistant
-that narrates what it is about to do and never calls anything, and the agent
-loop ends after one turn. Measured upstream, **0 of 100** tool-call requests
-succeed on a serve started without them.
+qwen3`, matching the reference config in [MINER.md](MINER.md).
 
-Override with `TOOL_CALL_PARSER` / `REASONING_PARSER` in `.env.miner` only if
-you serve a different model. `./miner/run status` flags a serve that is running
-without them — the flags only apply at launch, so a running serve needs
-`./miner/run down && ./miner/run up`.
+**These flags do not affect the buyer path.** They apply only to sglang's
+OpenAI chat route, and the miner does not use it: it drives `/generate`, the
+one endpoint that returns the hidden states TOPLOC needs, and parses Qwen3.6's
+`<tool_call>` XML into OpenAI `tool_calls` itself (`_assemble_message` in
+`miner/engy_miner.py`). A serve started without the flags still returns correct
+structured tool calls to buyers. Upstream's "0 of 100 tool-call requests
+succeeded" measurement describes a serve consumed through the OpenAI route.
+
+So there is no reason to restart a healthy serve just to add them — the model
+reload costs real downtime and buys nothing. They apply at the next restart.
+Override with `TOOL_CALL_PARSER` / `REASONING_PARSER` in `.env.miner` if you
+serve a different model.
 
 ---
 
@@ -147,7 +149,7 @@ Logs live under `$HOME/.engy-miner/logs/` (`serve.log`, `miner.log`).
 | Model download fails | Check disk space + network; set `CHECKPOINT` to a writable path |
 | Serve never becomes ready | `./miner/run logs serve` — often OOM or wrong `TP_SIZE` |
 | `DENIED` | Bad/expired key, or model_root mismatch — use the official FP8 checkpoint |
-| Buyers get `<tool_call>` markup as text, `tool_calls: null` | Serve started without the parsers — `./miner/run down && ./miner/run up` |
+| Buyers get `<tool_call>` markup as text, `tool_calls: null` | Miner-side parsing failed — check the model emits `<tool_call>` XML, not the serve flags |
 | Gateway rejects your concurrency | `MAX_INFLIGHT` below 8 — raise it and `MAX_RUNNING_REQUESTS` to match |
 | Score stays 0 | Still on probe traffic, or a quality gate failed — check provider UI |
 
