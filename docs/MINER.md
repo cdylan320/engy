@@ -59,7 +59,8 @@ secret — it identifies this miner.
 ## 3. Start the serve
 
 Start an sglang serve with `--enable-return-hidden-states` — the miner needs the
-activations to build the proof — and put the `miner/` folder on its `PYTHONPATH`
+activations to build the proof — plus the tool-call and reasoning parsers your
+model needs (see below), and put the `miner/` folder on its `PYTHONPATH`
 so the serve picks up `sitecustomize.py`, which trims the hidden states it
 returns down to the rows the proof reads. Nothing on disk is modified, and the
 proof is unchanged.
@@ -78,8 +79,20 @@ python -m sglang.launch_server \
   --chunked-prefill-size 8192 \
   --max-running-requests 8 --context-length 262144 \
   --enable-return-hidden-states --enable-cache-report \
+  --tool-call-parser qwen3_coder --reasoning-parser qwen3 \
   --host 0.0.0.0 --port 8000
 ```
+
+`--tool-call-parser` and `--reasoning-parser` are **required for agentic buyers**.
+Qwen3.6 emits its tool calls as nested XML
+(`<tool_call><function=NAME><parameter=KEY>…`) inside a `<think>` block. Without
+these two flags sglang has no parser to run, so it hands that raw markup back as
+`content` with `tool_calls: null` and `finish_reason: "stop"` — the buyer sees an
+assistant that narrates what it is about to do and never calls anything, and an
+agent loop ends after one turn. Measured on a serve started without them: **0 of
+100 tool-call requests succeeded**, on every prompt, including with
+`tool_choice: "required"`. The model is not at fault — it emits correct calls;
+there is simply nothing configured to parse them.
 
 `--enable-cache-report` turns on cached-token accounting. The miner passes the
 count on to the gateway as `usage.prompt_tokens_details.cached_tokens`, which is
@@ -102,7 +115,7 @@ websocket legs and sends a HELLO — that connect+admit **is** the register.
 
 ```bash
 GW=wss://<gateway-host>/gw MINER_KEY=<your-key> MODEL=qwen3.6-35b-a3b \
-MAX_INFLIGHT=<serve concurrency> \
+MAX_INFLIGHT=<serve concurrency, minimum 8> \
 python miner/engy_miner.py \
     --checkpoint /data/models/Qwen/Qwen3.6-35B-A3B-FP8 \
     --serve-url  http://127.0.0.1:8000
@@ -114,7 +127,7 @@ least-in-flight balances across them).
 The gateway-host is `api.engy.ai`.
 
 **The only capacity a miner declares is `MAX_INFLIGHT` — how many requests it can
-run at once.** It is a *total*: the miner splits it across the legs it opens and
+run at once. The gateway requires a minimum of 8.** It is a *total*: the miner splits it across the legs it opens and
 also sends it undivided, so the gateway records your real concurrency instead of
 inferring it from one leg's share. The request *shape* limits (max input tokens,
 max output tokens, request timeout) are **the model's spec**, held by the gateway
@@ -125,7 +138,7 @@ in `public.models` and applied to every miner serving that model.
 | `MINER_KEY` | your key | required |
 | `GW` | `wss://<gateway-host>/gw` | gateway websocket URL — **required**, there is no default |
 | `MODEL` | e.g. `qwen3.6-35b-a3b` | the gateway's model id |
-| `MAX_INFLIGHT` | `--max-running-requests` × **dp-size** | **the one number you own.** sglang's cap is **per DP replica**, so a dp=2 serve runs 2×. Under-set it and the gateway under-drives the serve; over-set it and requests queue past the model's timeout and are abandoned. |
+| `MAX_INFLIGHT` | `--max-running-requests` × **dp-size** | **the one number you own. Minimum 8** — the gateway does not admit a smaller declaration. sglang's cap is **per DP replica**, so a dp=2 serve runs 2×. Under-set it and the gateway under-drives the serve; over-set it and requests queue past the model's timeout and are abandoned. |
 | `ENGY_WORKER_NAME` | a name for **this machine** | only when several machines share one `MINER_KEY` — each registers as its own named worker. Default derives from hostname+model+serves. |
 
 `MAX_INPUT_TOKENS` / `MAX_OUTPUT_TOKENS` / `MAX_REQUEST_S` are still sent in the
