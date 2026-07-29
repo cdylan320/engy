@@ -49,6 +49,16 @@ if serve_up; then
 else
   err "serve not answering on :${SERVE_PORT}"
 fi
+
+if pid_alive "$SERVE_PID"; then
+  serve_cmdline="$(tr '\0' ' ' <"/proc/$(cat "$SERVE_PID")/cmdline" 2>/dev/null || true)"
+  if [[ "$serve_cmdline" == *--tool-call-parser* && "$serve_cmdline" == *--reasoning-parser* ]]; then
+    ok "tool-call + reasoning parsers enabled"
+  else
+    err "serve is running without --tool-call-parser / --reasoning-parser"
+    warn "  every agentic (tool-call) request fails — restart with:  ./miner/run down && ./miner/run up"
+  fi
+fi
 echo
 
 if [[ -f "${MINER_LOG_DIR}/miner.log" ]]; then

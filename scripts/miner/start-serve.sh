@@ -36,6 +36,7 @@ log="${MINER_LOG_DIR}/serve.log"
 step 2 "Launch sglang (${MINER_PROFILE})"
 info "checkpoint=${CHECKPOINT}"
 info "tp=${TP_SIZE} dp=${DP_SIZE} max-running-requests=${MAX_RUNNING_REQUESTS} mem-fraction=${MEM_FRACTION_STATIC}"
+info "tool-call-parser=${TOOL_CALL_PARSER} reasoning-parser=${REASONING_PARSER}"
 info "log → ${log}"
 
 # PYTHONPATH must include miner/ so sitecustomize.py trims hidden states.
@@ -69,6 +70,8 @@ nohup "$py" -m sglang.launch_server \
   --context-length "$CONTEXT_LENGTH" \
   --enable-return-hidden-states \
   --enable-cache-report \
+  --tool-call-parser "$TOOL_CALL_PARSER" \
+  --reasoning-parser "$REASONING_PARSER" \
   --host 127.0.0.1 \
   --port "$SERVE_PORT" \
   "${extra_args[@]}" \

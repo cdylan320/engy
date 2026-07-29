@@ -87,7 +87,29 @@ Created from [`.env.miner.example`](../.env.miner.example).
 
 Other profiles if your box differs: `8x4090`, `4x5090`, `4x4090`, `2x5090`, `h200`.
 
+`MAX_INFLIGHT` — how many requests you tell the gateway you can run at once —
+has a **minimum of 8**; the gateway does not admit a smaller declaration. The
+scripts raise anything lower and warn, but the real fix is a serve that runs 8
+(`MAX_RUNNING_REQUESTS` × `DP_SIZE`), otherwise requests queue past the model's
+timeout and are abandoned.
+
 If your model disk is not `/data`, edit `CHECKPOINT` before `./miner/run download`.
+
+### Tool calls (required for agentic buyers)
+
+The serve is started with `--tool-call-parser qwen3_coder --reasoning-parser
+qwen3`. Qwen3.6 emits its tool calls as nested XML
+(`<tool_call><function=NAME><parameter=KEY>…`) inside a `<think>` block, so
+without these parsers sglang has nothing to interpret them with: it returns the
+raw markup as `content` with `tool_calls: null`, the buyer sees an assistant
+that narrates what it is about to do and never calls anything, and the agent
+loop ends after one turn. Measured upstream, **0 of 100** tool-call requests
+succeed on a serve started without them.
+
+Override with `TOOL_CALL_PARSER` / `REASONING_PARSER` in `.env.miner` only if
+you serve a different model. `./miner/run status` flags a serve that is running
+without them — the flags only apply at launch, so a running serve needs
+`./miner/run down && ./miner/run up`.
 
 ---
 
@@ -125,6 +147,8 @@ Logs live under `$HOME/.engy-miner/logs/` (`serve.log`, `miner.log`).
 | Model download fails | Check disk space + network; set `CHECKPOINT` to a writable path |
 | Serve never becomes ready | `./miner/run logs serve` — often OOM or wrong `TP_SIZE` |
 | `DENIED` | Bad/expired key, or model_root mismatch — use the official FP8 checkpoint |
+| Buyers get `<tool_call>` markup as text, `tool_calls: null` | Serve started without the parsers — `./miner/run down && ./miner/run up` |
+| Gateway rejects your concurrency | `MAX_INFLIGHT` below 8 — raise it and `MAX_RUNNING_REQUESTS` to match |
 | Score stays 0 | Still on probe traffic, or a quality gate failed — check provider UI |
 
 ---

@@ -60,7 +60,7 @@ load_env() {
 # Map friendly profiles → sglang / miner knobs (overridable via env).
 # Qwen3.6-35B-A3B-FP8 MoE d_ff=512 needs TP≤4 (FP8 block_n=128). On 8-GPU
 # boxes use TP=4 + DP=2 so all cards stay busy; MAX_INFLIGHT = per-replica
-# max-running-requests × DP_SIZE.
+# max-running-requests × DP_SIZE, never below the gateway minimum of 8.
 apply_profile() {
   case "$MINER_PROFILE" in
     8x5090)
@@ -94,9 +94,10 @@ apply_profile() {
     2x5090|2x4090)
       : "${TP_SIZE:=2}"
       : "${DP_SIZE:=1}"
-      : "${MAX_RUNNING_REQUESTS:=4}"
+      # 8 is the floor the gateway admits, so the serve has to actually run 8.
+      : "${MAX_RUNNING_REQUESTS:=8}"
       : "${MEM_FRACTION_STATIC:=0.85}"
-      : "${MAX_INFLIGHT:=4}"
+      : "${MAX_INFLIGHT:=8}"
       ;;
     h200|h100)
       : "${TP_SIZE:=1}"
@@ -120,6 +121,24 @@ apply_profile() {
   : "${CONTEXT_LENGTH:=262144}"
   : "${CHUNKED_PREFILL_SIZE:=8192}"
   : "${KV_CACHE_DTYPE:=fp8_e4m3}"
+  # Qwen3.6 emits tool calls as nested XML inside a <think> block; without a
+  # parser sglang returns that markup as content with tool_calls: null, and
+  # every agentic request fails. Required by docs/MINER.md.
+  : "${TOOL_CALL_PARSER:=qwen3_coder}"
+  : "${REASONING_PARSER:=qwen3}"
+
+  clamp_max_inflight
+}
+
+# The gateway does not admit a declaration below MIN_INFLIGHT.
+MIN_INFLIGHT=8
+
+clamp_max_inflight() {
+  if (( MAX_INFLIGHT < MIN_INFLIGHT )); then
+    warn "MAX_INFLIGHT=${MAX_INFLIGHT} is below the gateway minimum of ${MIN_INFLIGHT} — raising it"
+    warn "  serve concurrency is max-running-requests × dp-size = ${MAX_RUNNING_REQUESTS} × ${DP_SIZE}; raise MAX_RUNNING_REQUESTS to match"
+    MAX_INFLIGHT="$MIN_INFLIGHT"
+  fi
 }
 
 require_miner_key() {
