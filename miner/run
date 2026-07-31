@@ -31,6 +31,7 @@ ${C_BOLD}engy miner runner${C_RESET}  ${C_DIM}(default hardware: 8× RTX 5090)${
     ${C_BOLD}./miner/run down${C_RESET}          Stop serve + miner
     ${C_BOLD}./miner/run status${C_RESET}        GPU / serve / miner health
     ${C_BOLD}./miner/run logs${C_RESET}          Follow logs (Ctrl-C to stop)
+    ${C_BOLD}./miner/run dash${C_RESET}          Live miner radar (hotkey · provider · GPUs · ETA #5)
 
   ${C_CYAN}Parts${C_RESET}
     ${C_BOLD}./miner/run serve${C_RESET}         Start sglang only
@@ -142,6 +143,12 @@ case "$cmd" in
   down|stop)      bash "${SCRIPTS}/stop.sh" "$@" ;;
   status|st)      bash "${SCRIPTS}/status.sh" "$@" ;;
   logs|log)       bash "${SCRIPTS}/logs.sh" "$@" ;;
+  dash|dashboard|radar)
+    port="${ENGY_DASH_PORT:-8787}"
+    info "Miner radar → http://127.0.0.1:${port}"
+    info "Public boards only (epochs + providers). Login dashboard pages are linked out."
+    exec python3 "${ROOT}/dashboard/server.py"
+    ;;
   doctor|check)   doctor ;;
   *)
     err "Unknown command: $cmd"

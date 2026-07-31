@@ -6,3 +6,4 @@ __pycache__/
 .env.miner
 .env.validator
 .miner-run/
+dashboard/data/

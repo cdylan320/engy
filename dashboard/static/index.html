@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>engy · miner radar</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Sora:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0a0d0c;
+      --bg-elev: #121816;
+      --bg-row: #0f1412;
+      --line: #24302b;
+      --line-soft: #1a221e;
+      --text: #e7eee9;
+      --muted: #8a9a92;
+      --faint: #5c6b64;
+      --accent: #6fd9a4;
+      --accent-dim: rgba(111, 217, 164, 0.14);
+      --warn: #e3b56b;
+      --danger: #e07a6a;
+      --you: #6fd9a4;
+      --mono: "IBM Plex Mono", ui-monospace, monospace;
+      --sans: "Sora", system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body::before {
+      content: "";
+      position: fixed; inset: 0; pointer-events: none; z-index: 0;
+      background:
+        radial-gradient(900px 480px at 12% -10%, rgba(111, 217, 164, 0.09), transparent 60%),
+        radial-gradient(700px 400px at 100% 0%, rgba(90, 140, 120, 0.06), transparent 55%);
+    }
+
+    .wrap {
+      position: relative; z-index: 1;
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 28px 22px 64px;
+    }
+
+    header.top {
+      display: flex; align-items: flex-end; justify-content: space-between;
+      gap: 20px; flex-wrap: wrap;
+      margin-bottom: 28px;
+      animation: rise 0.55s ease both;
+    }
+    .brand {
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .brand .mark {
+      font-family: var(--mono);
+      font-size: 11px; letter-spacing: 0.14em;
+      text-transform: uppercase; color: var(--accent);
+    }
+    .brand h1 {
+      margin: 0; font-size: 28px; font-weight: 600; letter-spacing: -0.03em;
+    }
+    .brand p {
+      margin: 0; color: var(--muted); max-width: 42ch; font-size: 13px;
+    }
+
+    .live {
+      display: flex; align-items: center; gap: 10px;
+      font-family: var(--mono); font-size: 11px; color: var(--muted);
+    }
+    .pulse {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 0 0 rgba(111, 217, 164, 0.55);
+      animation: pulse 2.2s ease infinite;
+    }
+    .pulse.err { background: var(--danger); box-shadow: none; animation: none; }
+
+    .hero {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 16px;
+      margin-bottom: 18px;
+      animation: rise 0.65s ease both;
+    }
+    @media (max-width: 900px) {
+      .hero { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: var(--bg-elev);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 20px 22px;
+      position: relative;
+      overflow: hidden;
+    }
+    .panel.you {
+      border-color: rgba(111, 217, 164, 0.35);
+      background: linear-gradient(160deg, rgba(111,217,164,0.08), var(--bg-elev) 45%);
+    }
+
+    .kicker {
+      font-family: var(--mono); font-size: 10px; letter-spacing: 0.16em;
+      text-transform: uppercase; color: var(--faint); margin-bottom: 10px;
+    }
+    .rank-line {
+      display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+    }
+    .rank-num {
+      font-size: 56px; font-weight: 700; letter-spacing: -0.05em;
+      line-height: 0.95; color: var(--accent);
+    }
+    .rank-meta { color: var(--muted); font-size: 13px; }
+    .rank-meta strong { color: var(--text); font-weight: 550; }
+
+    .eta-block { margin-top: 18px; }
+    .eta-value {
+      font-size: 22px; font-weight: 600; letter-spacing: -0.02em;
+      margin: 0 0 6px;
+    }
+    .eta-value.warn { color: var(--warn); }
+    .eta-value.ok { color: var(--accent); }
+    .eta-value.bad { color: var(--danger); }
+    .eta-sub { margin: 0; color: var(--muted); font-size: 12.5px; max-width: 52ch; }
+
+    .stats {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px;
+      margin-top: 8px;
+    }
+    .stat .l {
+      font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em;
+      text-transform: uppercase; color: var(--faint);
+    }
+    .stat .v {
+      font-size: 18px; font-weight: 600; letter-spacing: -0.02em; margin-top: 2px;
+    }
+    .stat .v.mono { font-family: var(--mono); font-size: 13px; font-weight: 500; }
+
+    .epoch-bar {
+      display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px;
+      margin-bottom: 18px;
+      animation: rise 0.7s ease both;
+    }
+    @media (max-width: 900px) {
+      .epoch-bar { grid-template-columns: 1fr 1fr; }
+    }
+    .chip {
+      background: var(--bg-elev); border: 1px solid var(--line-soft);
+      border-radius: 12px; padding: 12px 14px;
+    }
+    .chip .l {
+      font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em;
+      text-transform: uppercase; color: var(--faint);
+    }
+    .chip .v { margin-top: 4px; font-size: 15px; font-weight: 550; }
+    .progress {
+      margin-top: 8px; height: 3px; background: var(--line-soft); border-radius: 99px;
+      overflow: hidden;
+    }
+    .progress > i {
+      display: block; height: 100%; width: 0%;
+      background: var(--accent);
+      transition: width 0.8s ease;
+    }
+
+    .suggest {
+      margin: 0 0 18px;
+      animation: rise 0.72s ease both;
+    }
+    .suggest .panel { padding: 18px 20px; }
+    .suggest-grid {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 16px;
+      margin-top: 10px;
+    }
+    @media (max-width: 900px) {
+      .suggest-grid { grid-template-columns: 1fr; }
+    }
+    .suggest-primary {
+      font-size: 16px; font-weight: 600; letter-spacing: -0.02em;
+      margin: 0 0 8px; color: var(--accent);
+    }
+    .suggest ul {
+      margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 12.5px;
+    }
+    .suggest li { margin: 4px 0; }
+    .fam-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .fam-table th {
+      text-align: left; font-family: var(--mono); font-size: 10px;
+      letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint);
+      padding: 6px 4px; border-bottom: 1px solid var(--line-soft);
+    }
+    .fam-table td {
+      padding: 7px 4px; border-bottom: 1px solid var(--line-soft);
+      font-family: var(--mono); font-size: 11.5px;
+    }
+    .conf {
+      display: inline-block; padding: 1px 7px; border-radius: 99px;
+      border: 1px solid var(--line); font-size: 10px; color: var(--muted);
+    }
+    .conf.high { border-color: rgba(111,217,164,0.45); color: var(--accent); }
+    .conf.medium { border-color: rgba(227,181,107,0.45); color: var(--warn); }
+    .conf.low { border-color: rgba(224,122,106,0.35); color: var(--danger); }
+
+    .toolbar {
+      display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+      margin: 8px 0 12px;
+      animation: rise 0.75s ease both;
+    }
+    .search {
+      flex: 1; min-width: 220px;
+      background: var(--bg-elev); border: 1px solid var(--line);
+      border-radius: 10px; padding: 10px 12px;
+      color: var(--text); font-family: var(--sans); font-size: 13px;
+      outline: none;
+    }
+    .search:focus { border-color: rgba(111, 217, 164, 0.45); }
+    .search::placeholder { color: var(--faint); }
+
+    .seg {
+      display: inline-flex; border: 1px solid var(--line); border-radius: 10px;
+      overflow: hidden; background: var(--bg-elev);
+    }
+    .seg button {
+      border: 0; background: transparent; color: var(--muted);
+      font-family: var(--sans); font-size: 12px; padding: 9px 12px; cursor: pointer;
+    }
+    .seg button.on { color: var(--bg); background: var(--accent); font-weight: 600; }
+
+    .table-wrap {
+      border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+      background: var(--bg-elev);
+      animation: rise 0.8s ease both;
+    }
+    .table-scroll { overflow: auto; max-height: min(70vh, 820px); }
+    table {
+      width: 100%; border-collapse: collapse; font-size: 12.5px;
+    }
+    thead th {
+      position: sticky; top: 0; z-index: 2;
+      background: #15201b;
+      text-align: left; font-weight: 500; color: var(--faint);
+      font-family: var(--mono); font-size: 10px; letter-spacing: 0.1em;
+      text-transform: uppercase;
+      padding: 11px 12px; border-bottom: 1px solid var(--line);
+      white-space: nowrap;
+    }
+    tbody td {
+      padding: 11px 12px; border-bottom: 1px solid var(--line-soft);
+      vertical-align: middle; white-space: nowrap;
+    }
+    tbody tr { background: transparent; transition: background 0.15s ease; }
+    tbody tr:hover { background: rgba(111, 217, 164, 0.04); }
+    tbody tr.you {
+      background: var(--accent-dim);
+    }
+    tbody tr.you td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+    .r { text-align: right; font-variant-numeric: tabular-nums; }
+    .mono { font-family: var(--mono); font-size: 11.5px; }
+    .muted { color: var(--muted); }
+    .hw { max-width: 280px; white-space: normal; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 2px 8px; border-radius: 99px;
+      background: rgba(255,255,255,0.04); border: 1px solid var(--line);
+      font-family: var(--mono); font-size: 10.5px; color: var(--muted);
+    }
+    .pill.you { border-color: rgba(111,217,164,0.4); color: var(--accent); }
+    .wbar {
+      display: inline-flex; align-items: center; gap: 8px; min-width: 88px;
+    }
+    .wbar .track {
+      flex: 1; height: 3px; background: var(--line); border-radius: 99px; overflow: hidden;
+    }
+    .wbar .track > i { display: block; height: 100%; background: var(--accent); }
+
+    footer.note {
+      margin-top: 16px; color: var(--faint); font-size: 11.5px;
+      display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    }
+    footer.note a { color: var(--muted); text-decoration: none; border-bottom: 1px solid var(--line); }
+    footer.note a:hover { color: var(--accent); }
+
+    .err-banner {
+      display: none; margin-bottom: 14px; padding: 12px 14px; border-radius: 10px;
+      border: 1px solid rgba(224,122,106,0.4); color: #f0c2bb; background: rgba(224,122,106,0.08);
+      font-size: 13px;
+    }
+    .err-banner.show { display: block; }
+
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: none; }
+    }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(111, 217, 164, 0.45); }
+      70% { box-shadow: 0 0 0 10px rgba(111, 217, 164, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(111, 217, 164, 0); }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <div class="brand">
+        <div class="mark">engy · sn53</div>
+        <h1>Miner radar</h1>
+        <p>Live join of epoch scores, provider ids, and GPU clusters — with catch-up ETA to climb 5 places.</p>
+      </div>
+      <div class="live">
+        <span class="pulse" id="pulse"></span>
+        <span id="liveLabel">connecting…</span>
+      </div>
+    </header>
+
+    <div class="err-banner" id="err"></div>
+
+    <section class="hero">
+      <div class="panel you">
+        <div class="kicker">Your position</div>
+        <div class="rank-line">
+          <div class="rank-num" id="youRank">—</div>
+          <div class="rank-meta">
+            <div><strong id="youShort">—</strong></div>
+            <div class="mono" id="youHotkey" style="font-size:11px;margin-top:4px;word-break:break-all;"></div>
+            <div style="margin-top:8px"><span class="pill you" id="youProvider">provider —</span></div>
+          </div>
+        </div>
+        <div class="eta-block">
+          <div class="kicker">ETA to climb 5 places</div>
+          <p class="eta-value" id="etaValue">—</p>
+          <p class="eta-sub" id="etaSub">Waiting for the first refresh…</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="kicker">This miner</div>
+        <div class="stats">
+          <div class="stat"><div class="l">Score</div><div class="v" id="youScore">—</div></div>
+          <div class="stat"><div class="l">Weight</div><div class="v" id="youWeight">—</div></div>
+          <div class="stat"><div class="l">Requests</div><div class="v" id="youReqs">—</div></div>
+          <div class="stat"><div class="l">Success</div><div class="v" id="youOk">—</div></div>
+          <div class="stat"><div class="l">Cluster</div><div class="v" id="youCluster">—</div></div>
+          <div class="stat"><div class="l">Hardware</div><div class="v mono" id="youHw" style="font-size:12px;line-height:1.45;white-space:pre-line;">—</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="epoch-bar">
+      <div class="chip">
+        <div class="l">Epoch</div>
+        <div class="v" id="epochNum">—</div>
+        <div class="progress"><i id="epochProg"></i></div>
+      </div>
+      <div class="chip"><div class="l">Window</div><div class="v" id="epochWin" style="font-size:12px;">—</div></div>
+      <div class="chip"><div class="l">To next</div><div class="v" id="epochNext">—</div></div>
+      <div class="chip"><div class="l">Active miners</div><div class="v" id="epochMiners">—</div></div>
+      <div class="chip"><div class="l">Gap to +5 places</div><div class="v" id="gapScore">—</div></div>
+    </section>
+
+    <section class="suggest">
+      <div class="panel">
+        <div class="kicker">Live hardware suggestion · no LLM · measured score/GPU/hour</div>
+        <p class="suggest-primary" id="sugPrimary">Computing…</p>
+        <p class="eta-sub" id="sugNote" style="margin:0"></p>
+        <div class="suggest-grid">
+          <div>
+            <div class="kicker" style="margin-top:12px">What to add</div>
+            <ul id="sugList"></ul>
+            <div class="kicker" style="margin-top:14px">Same-family scale</div>
+            <p class="eta-sub" id="sugSame" style="margin:0">—</p>
+          </div>
+          <div>
+            <div class="kicker" style="margin-top:12px">Cluster profiles (score / GPU / hour)</div>
+            <p class="eta-sub" style="margin:4px 0 8px">Includes 8×5090 / 8×4090 / 4×… when present on the network</p>
+            <div style="max-height:280px;overflow:auto">
+            <table class="fam-table">
+              <thead>
+                <tr>
+                  <th>Profile</th>
+                  <th class="r">Med /gpu/h</th>
+                  <th class="r">n</th>
+                  <th>Conf</th>
+                </tr>
+              </thead>
+              <tbody id="famBody"></tbody>
+            </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="toolbar">
+      <input class="search" id="q" placeholder="Filter hotkey, provider id, or GPU…" />
+      <div class="seg" id="filterSeg">
+        <button type="button" data-f="all" class="on">All</button>
+        <button type="button" data-f="top20">Top 20</button>
+        <button type="button" data-f="near">Near you</button>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th class="r">#</th>
+              <th>Hotkey</th>
+              <th>Provider</th>
+              <th>Cluster</th>
+              <th>GPUs</th>
+              <th>Hardware</th>
+              <th class="r">Requests</th>
+              <th class="r">Success</th>
+              <th class="r">Score</th>
+              <th>Weight</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <footer class="note">
+      <span id="srcNote">Sources: provider.engy.ai/epochs · engy.ai/providers</span>
+      <span>
+        <a href="https://provider.engy.ai/epochs" target="_blank" rel="noreferrer">epochs</a>
+        ·
+        <a href="https://engy.ai/providers" target="_blank" rel="noreferrer">providers</a>
+        ·
+        <a href="https://provider.engy.ai/dashboard" target="_blank" rel="noreferrer">dashboard</a>
+      </span>
+    </footer>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let snapshot = null;
+    let filterMode = "all";
+    let focusHotkey = null;
+
+    const fmt = (n) => n == null ? "—" : Number(n).toLocaleString();
+    const pct = (n) => n == null ? "—" : `${Number(n).toFixed(1)}%`;
+    const shortHw = (hw) => (hw || "—").replace("NVIDIA ", "").replace("GeForce ", "");
+
+    /** Engy `hw` is only the primary node; `hw_mix` lists every worker shape. */
+    function fmtHwMix(r, { multiline = false } = {}) {
+      const mix = r.hw_mix;
+      if (Array.isArray(mix) && mix.length > 0) {
+        const parts = mix.map((x) => {
+          const label = shortHw(x.hw || x.hardware || "");
+          const n = x.n != null ? Number(x.n) : 1;
+          return n > 1 ? `${n}× ${label}` : label;
+        });
+        if (multiline) return parts.join("\n");
+        return parts.join(" · ");
+      }
+      return shortHw(r.hardware);
+    }
+
+    function setLive(ok, text) {
+      $("pulse").classList.toggle("err", !ok);
+      $("liveLabel").textContent = text;
+    }
+
+    function renderHero(data) {
+      const you = data.you;
+      const eta = data.eta_rank5 || {};
+      if (!you) {
+        $("youRank").textContent = "—";
+        $("etaValue").textContent = "Not on board";
+        $("etaValue").className = "eta-value bad";
+        $("etaSub").textContent = "Focus hotkey is not listed on the current epoch leaderboard.";
+        return;
+      }
+      $("youRank").textContent = `#${you.rank}`;
+      $("youShort").textContent = you.short;
+      $("youHotkey").textContent = you.hotkey;
+      $("youProvider").textContent = you.provider_id || "provider —";
+      $("youScore").textContent = fmt(you.score);
+      $("youWeight").textContent = pct(you.weight_pct);
+      $("youReqs").textContent = fmt(you.requests);
+      $("youOk").textContent = pct(you.success);
+      $("youCluster").textContent = you.nodes != null
+        ? `${you.nodes} workers · ${fmt(you.gpus)} GPUs`
+        : "—";
+      const hwEl = $("youHw");
+      hwEl.textContent = fmtHwMix(you, { multiline: true });
+      hwEl.title = Array.isArray(you.hw_mix)
+        ? you.hw_mix.map((x) => `${x.n || 1}× ${x.hw}`).join("\n")
+        : (you.hardware || "");
+
+      const ev = $("etaValue");
+      ev.className = "eta-value";
+      if (eta.already) {
+        ev.textContent = eta.message || "Target reached";
+        ev.classList.add("ok");
+      } else if (eta.eta_hours != null && eta.reachable_this_epoch) {
+        const h = eta.eta_hours;
+        const d = Math.floor(h / 24), hr = Math.floor(h % 24), m = Math.round((h - Math.floor(h)) * 60);
+        const target = eta.target_rank != null ? ` → #${eta.target_rank}` : "";
+        ev.textContent = (d >= 1 ? `~${d}d ${hr}h` : (hr >= 1 ? `~${hr}h ${m}m` : `~${Math.max(m,1)}m`)) + target;
+        ev.classList.add("ok");
+      } else if (eta.eta_hours != null) {
+        const target = eta.target_rank != null ? ` → #${eta.target_rank}` : "";
+        ev.textContent = `~${eta.eta_hours.toFixed(1)}h${target} (past epoch)`;
+        ev.classList.add("warn");
+      } else {
+        const target = eta.target_rank != null ? ` → #${eta.target_rank}` : "";
+        ev.textContent = `Not catching${target}`;
+        ev.classList.add("bad");
+      }
+      $("etaSub").textContent = eta.message || "";
+      $("gapScore").textContent = eta.gap_score != null ? fmt(eta.gap_score) : "—";
+    }
+
+    function renderMeta(data) {
+      const m = data.meta || {};
+      $("epochNum").textContent = m.epoch != null ? `#${m.epoch}` : "—";
+      $("epochProg").style.width = m.progress_pct != null ? `${m.progress_pct}%` : "0%";
+      $("epochWin").textContent = m.start_utc && m.end_utc ? `${m.start_utc} → ${m.end_utc}` : "—";
+      $("epochNext").textContent = m.to_next || "—";
+      $("epochMiners").textContent = fmt(data.miner_count || m.active_miners);
+    }
+
+    function visibleRows(miners, you) {
+      const q = ($("q").value || "").trim().toLowerCase();
+      let rows = miners.slice();
+      if (filterMode === "top20") rows = rows.slice(0, 20);
+      if (filterMode === "near" && you) {
+        const i = Math.max(0, you.rank - 8);
+        rows = miners.slice(i, i + 16);
+      }
+      if (q) {
+        rows = rows.filter((r) =>
+          (r.hotkey || "").toLowerCase().includes(q) ||
+          (r.provider_id || "").toLowerCase().includes(q) ||
+          (r.hardware || "").toLowerCase().includes(q) ||
+          (r.short || "").toLowerCase().includes(q)
+        );
+      }
+      return rows;
+    }
+
+    function renderSuggest(data) {
+      const s = data.suggestion;
+      if (!s || !s.ok) {
+        $("sugPrimary").textContent = (s && s.reason) || "Waiting for analytics…";
+        $("sugList").innerHTML = "";
+        $("famBody").innerHTML = "";
+        $("sugSame").textContent = "—";
+        $("sugNote").textContent = "";
+        return;
+      }
+      $("sugNote").textContent = s.note || "";
+      const p = s.primary;
+      if (p) {
+        $("sugPrimary").textContent =
+          `Add ~${p.extra_nodes}× ${p.family} (${p.extra_gpus} GPUs) to reach #${s.target.rank} in ~${p.horizon_hours}h`;
+      } else {
+        $("sugPrimary").textContent = "Not enough measured growth yet — keep radar running.";
+      }
+      const lines = (s.summary || []).map((t) => `<li>${t}</li>`).join("");
+      $("sugList").innerHTML = lines || "<li>Collecting samples…</li>";
+      const same = s.scale_current_family;
+      $("sugSame").textContent = same
+        ? `Stay on ${same.family}: add ~${same.extra_nodes} GPU(s) / node(s) over ~${same.horizon_hours}h.`
+        : "—";
+      $("famBody").innerHTML = (s.hardware_leaderboard || []).map((f) => `
+        <tr>
+          <td>${f.family}</td>
+          <td class="r">${fmt(Math.round(f.median_score_per_gpu_hour))}</td>
+          <td class="r">${f.samples}</td>
+          <td><span class="conf ${f.confidence}">${f.confidence}</span></td>
+        </tr>`).join("");
+    }
+
+    function renderTable(data) {
+      const you = data.you;
+      const rows = visibleRows(data.miners || [], you);
+      const focus = data.focus_hotkey;
+      const tb = $("tbody");
+      tb.innerHTML = rows.map((r) => {
+        const isYou = r.hotkey === focus;
+        const w = Math.min(100, (r.weight_pct || 0) * 4);
+        return `<tr class="${isYou ? "you" : ""}">
+          <td class="r mono">${r.rank}</td>
+          <td>
+            <div class="mono" title="${r.hotkey}">${r.short}</div>
+            ${isYou ? '<div style="margin-top:4px"><span class="pill you">you</span></div>' : ""}
+          </td>
+          <td class="mono muted">${r.provider_id || "—"}</td>
+          <td class="r mono">${r.nodes != null ? r.nodes + "×" : "—"}</td>
+          <td class="r mono">${r.gpus != null ? fmt(r.gpus) : "—"}</td>
+          <td class="hw" title="${(Array.isArray(r.hw_mix) ? r.hw_mix.map(x => `${x.n||1}× ${x.hw}`).join(' · ') : (r.hardware||'')).replace(/"/g,'&quot;')}">${fmtHwMix(r)}</td>
+          <td class="r mono">${fmt(r.requests)}</td>
+          <td class="r mono">${pct(r.success)}</td>
+          <td class="r mono">${fmt(r.score)}</td>
+          <td>
+            <div class="wbar">
+              <span class="mono" style="min-width:42px">${pct(r.weight_pct)}</span>
+              <span class="track"><i style="width:${w}%"></i></span>
+            </div>
+          </td>
+        </tr>`;
+      }).join("");
+    }
+
+    function render(data) {
+      snapshot = data;
+      focusHotkey = data.focus_hotkey;
+      const err = $("err");
+      if (!data.ok) {
+        err.textContent = data.error || "Refresh failed";
+        err.classList.add("show");
+        setLive(false, "error · retrying");
+      } else {
+        err.classList.remove("show");
+        const t = data.fetched_at ? new Date(data.fetched_at).toLocaleTimeString() : "";
+        setLive(true, `live · ${t} · every ${data.refresh_s || 45}s`);
+      }
+      if (data.miners) {
+        renderHero(data);
+        renderMeta(data);
+        renderSuggest(data);
+        renderTable(data);
+        $("srcNote").textContent =
+          `Joined ${data.miner_count} epoch miners with ${data.provider_count} provider clusters · ${data.sources?.leaderboard || ""}`;
+      }
+    }
+
+    async function tick() {
+      try {
+        const res = await fetch("/api/snapshot", { cache: "no-store" });
+        const data = await res.json();
+        render(data);
+      } catch (e) {
+        setLive(false, "offline · " + e.message);
+        $("err").textContent = "Cannot reach local dashboard server.";
+        $("err").classList.add("show");
+      }
+    }
+
+    $("q").addEventListener("input", () => snapshot && renderTable(snapshot));
+    $("filterSeg").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-f]");
+      if (!btn) return;
+      filterMode = btn.dataset.f;
+      [...$("filterSeg").querySelectorAll("button")].forEach((b) => b.classList.toggle("on", b === btn));
+      if (snapshot) renderTable(snapshot);
+    });
+
+    tick();
+    setInterval(tick, 15000);
+  </script>
+</body>
+</html>
