@@ -8,6 +8,8 @@ require_miner_key
 
 step 0 "Bring miner stack up (${MINER_PROFILE})"
 "${ENG_ROOT}/scripts/miner/start-serve.sh"
+# Warm JIT/CUDA-graph shapes before HELLO — cold first probes get cancelled (HTTP 499).
+"${ENG_ROOT}/scripts/miner/warmup-serve.sh"
 "${ENG_ROOT}/scripts/miner/start-miner.sh"
 ok "All up"
 "${ENG_ROOT}/scripts/miner/status.sh"

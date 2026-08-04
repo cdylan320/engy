@@ -50,7 +50,20 @@ step 5 "Install sglang (model server)"
 step 6 "Install miner client deps"
 "$py" -m pip install toploc transformers torch numpy requests websockets "huggingface_hub[cli]"
 
-step 7 "Smoke-check imports"
+step 7 "Pin CUDA 13.0 toolkit (match torch cu130 for FlashInfer JIT)"
+# pip's latest nvidia-cuda-nvcc (13.3) + runtime headers (13.0) is incompatible;
+# FlashInfer then fails JIT and capacity probes collapse to HTTP 499.
+"$py" -m pip install \
+  "nvidia-cuda-nvcc==13.0.88" \
+  "nvidia-cuda-crt==13.0.88" \
+  "nvidia-cuda-cccl==13.0.85" \
+  "nvidia-nvvm==13.0.88"
+_cu="$("$py" -c 'import pathlib,sys; print(next(pathlib.Path(sys.prefix).joinpath("lib").glob("python*/site-packages/nvidia/cu13")))')"
+[[ -e "${_cu}/lib64" ]] || ln -sfn lib "${_cu}/lib64"
+[[ -e "${_cu}/lib/libcudart.so" ]] || ln -sfn libcudart.so.13 "${_cu}/lib/libcudart.so"
+ok "nvcc=$("${_cu}/bin/nvcc" --version | awk '/release/ {print $5,$6}')"
+
+step 8 "Smoke-check imports"
 "$py" -c "import sglang, torch, transformers, toploc, websockets; print('imports ok')"
 ok "Install complete"
 

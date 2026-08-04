@@ -36,6 +36,7 @@ ${C_BOLD}engy miner runner${C_RESET}  ${C_DIM}(default hardware: 8× RTX 5090)${
   ${C_CYAN}Parts${C_RESET}
     ${C_BOLD}./miner/run serve${C_RESET}         Start sglang only
     ${C_BOLD}./miner/run miner${C_RESET}         Start miner client only
+    ${C_BOLD}./miner/run concurrent${C_RESET}    Local 8-wide /generate bench (capacity check)
     ${C_BOLD}./miner/run doctor${C_RESET}        Check GPUs / env / model before going live
 
   ${C_DIM}Config file:${C_RESET}  ${ROOT}/.env.miner
@@ -138,6 +139,9 @@ case "$cmd" in
   configure|config|env) configure ;;
   download|dl)    bash "${SCRIPTS}/download-model.sh" "$@" ;;
   serve)          bash "${SCRIPTS}/start-serve.sh" "$@" ;;
+  warmup)         bash "${SCRIPTS}/warmup-serve.sh" "$@" ;;
+  concurrent|bench|bench-concurrent)
+                  bash "${SCRIPTS}/bench-concurrent.sh" "$@" ;;
   miner)          bash "${SCRIPTS}/start-miner.sh" "$@" ;;
   up|start)       bash "${SCRIPTS}/start-all.sh" "$@" ;;
   down|stop)      bash "${SCRIPTS}/stop.sh" "$@" ;;

@@ -42,6 +42,24 @@ info "log → ${log}"
 # PYTHONPATH must include miner/ so sitecustomize.py trims hidden states.
 export PYTHONPATH="${MINER_DIR}${PYTHONPATH:+:$PYTHONPATH}"
 
+# Prefer the pip-bundled CUDA toolkit (nvcc + headers) when system CUDA is incomplete.
+# Invoking a /usr/local/cuda/bin/nvcc *symlink* makes nvcc resolve includes to
+# /usr/local/cuda/include and breaks JIT; PATH must point at the real cu13/bin.
+_pip_cuda="$(find "${MINER_VENV}/lib" -maxdepth 5 -type d -path '*/site-packages/nvidia/cu13' 2>/dev/null | head -1)"
+if [[ -n "${_pip_cuda}" && -x "${_pip_cuda}/bin/nvcc" ]]; then
+  # tvm-ffi links -L$CUDA_HOME/lib64 -lcudart; pip layout uses lib/
+  [[ -e "${_pip_cuda}/lib64" ]] || ln -sfn lib "${_pip_cuda}/lib64"
+  [[ -e "${_pip_cuda}/lib/libcudart.so" ]] || ln -sfn libcudart.so.13 "${_pip_cuda}/lib/libcudart.so"
+  export CUDA_HOME="${_pip_cuda}"
+  # venv/bin first so FlashInfer's ninja JIT finds the pip ninja, not a missing system one.
+  export PATH="${MINER_VENV}/bin:${CUDA_HOME}/bin:${PATH}"
+  export LIBRARY_PATH="${CUDA_HOME}/lib:${CUDA_HOME}/lib64${LIBRARY_PATH:+:$LIBRARY_PATH}"
+  export LD_LIBRARY_PATH="${CUDA_HOME}/lib:${CUDA_HOME}/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  info "CUDA_HOME=${CUDA_HOME} (pip nvidia-cu13, nvcc=$("${CUDA_HOME}/bin/nvcc" --version | awk '/release/ {print $5,$6}'))"
+else
+  warn "pip nvidia-cu13 nvcc not found under ${MINER_VENV} — JIT kernels may fail"
+fi
+
 # Optional extra sglang flags (e.g. when nvcc/JIT CUDA toolkit is unavailable).
 extra_args=()
 if [[ -n "${ATTENTION_BACKEND:-}" ]]; then
@@ -55,6 +73,26 @@ fi
 if [[ -n "${MOE_RUNNER_BACKEND:-}" ]]; then
   extra_args+=(--moe-runner-backend "$MOE_RUNNER_BACKEND")
   info "moe-runner-backend=${MOE_RUNNER_BACKEND}"
+fi
+if [[ "${DISABLE_CUDA_GRAPH:-0}" == "1" ]]; then
+  extra_args+=(--disable-cuda-graph)
+  info "cuda-graph=disabled"
+fi
+if [[ "${DISABLE_PREFILL_CUDA_GRAPH:-0}" == "1" ]]; then
+  extra_args+=(--disable-prefill-cuda-graph)
+  info "prefill-cuda-graph=disabled"
+fi
+if [[ -n "${CUDA_GRAPH_MAX_BS_DECODE:-}" ]]; then
+  extra_args+=(--cuda-graph-max-bs-decode "$CUDA_GRAPH_MAX_BS_DECODE")
+  info "cuda-graph-max-bs-decode=${CUDA_GRAPH_MAX_BS_DECODE}"
+fi
+if [[ -n "${MAX_PREFILL_TOKENS:-}" ]]; then
+  extra_args+=(--max-prefill-tokens "$MAX_PREFILL_TOKENS")
+  info "max-prefill-tokens=${MAX_PREFILL_TOKENS}"
+fi
+if [[ "${ENABLE_MIXED_CHUNK:-0}" == "1" ]]; then
+  extra_args+=(--enable-mixed-chunk)
+  info "mixed-chunk=enabled"
 fi
 
 nohup "$py" -m sglang.launch_server \
